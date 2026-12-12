@@ -17,6 +17,11 @@ logger = logging.getLogger(__name__)
 
 # table → [(column, column DDL), ...]
 _NEW_COLUMNS = {
+    "teachers": [
+        # Local credential storage (bcrypt). Nullable so pre-existing rows
+        # created via the old mock flow keep working until they reset a password.
+        ("password_hash", "VARCHAR"),
+    ],
     "students": [
         ("class_id", "VARCHAR REFERENCES class_rooms(id)"),
         ("grade_level", "VARCHAR"),
@@ -31,6 +36,7 @@ _NEW_COLUMNS = {
     ],
     "worksheet_items": [
         ("teacher_corrected_answer", "VARCHAR"),
+        ("confidence", "FLOAT"),
     ],
 }
 

@@ -13,8 +13,10 @@ __pycache__/
 out/
 next-env.d.ts
 
-# Environment variables
+# Environment variables (never commit real keys — keep .env.example as template)
 .env
+.env.*
+!.env.example
 .env.local
 .env.development.local
 .env.test.local

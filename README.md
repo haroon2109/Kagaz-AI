@@ -89,7 +89,7 @@ graph TD
 
 ### Backend Engine
 - **Core Framework**: FastAPI (Python 3.11) — asynchronous REST API
-- **AI Core**: Ollama (`qwen2.5vl:7b` vision, `qwen2.5:3b` text, `nomic-embed-text` embeddings) with frontier-first priority chain (OpenAI-compatible → Ollama → Groq)
+- **AI Core**: Gemini free tier (default, `gemini-3.8-flash`) and/or Ollama (`qwen2.5vl:3b` vision, `qwen2.5:3b` text, `nomic-embed-text` embeddings) with a priority chain: Gemini → OpenAI-compatible → Ollama → Groq (text only)
 - **Task Management**: FastAPI BackgroundTasks (default) / Celery (optional, SQLite or Redis broker)
 - **Database**: SQLite via SQLAlchemy (PostgreSQL optional)
 - **Auth**: Local JWT (PyJWT, HS256) + bcrypt password hashing
@@ -106,8 +106,8 @@ graph TD
 # 1. Start the API + Ollama
 docker compose up -d --build
 
-# 2. Pull the free open models (first time only, ~6GB)
-docker compose exec ollama ollama pull qwen2.5vl:7b
+# 2. Pull the free open models (first time only)
+docker compose exec ollama ollama pull qwen2.5vl:3b
 docker compose exec ollama ollama pull qwen2.5:3b
 docker compose exec ollama ollama pull nomic-embed-text
 
@@ -125,7 +125,7 @@ Engine priority: **Gemini → OpenAI-compatible → Ollama → Groq** (first con
 
 1. **Install & start Ollama models**
    ```bash
-   ollama pull qwen2.5vl:7b
+   ollama pull qwen2.5vl:3b
    ollama pull qwen2.5:3b
    ollama pull nomic-embed-text
    ollama serve   # usually already running as a service

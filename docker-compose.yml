@@ -2,10 +2,11 @@
 #
 #   API      → FastAPI (this repo) on SQLite + local files
 #   AI       → Ollama with open-weight models (vision OCR + grading)
-#   Fallback → Groq free tier via GROQ_API_KEY (optional)
+#   Vision   → Gemini free tier via GEMINI_API_KEY (optional, fast)
+#   Fallback → Groq free tier via GROQ_API_KEY (optional, text only)
 #
 # Run everything:    docker compose up -d --build
-# Pull AI models:    docker compose exec ollama ollama pull qwen2.5vl:7b
+# Pull AI models:    docker compose exec ollama ollama pull qwen2.5vl:3b
 #                    docker compose exec ollama ollama pull qwen2.5:3b
 #                    docker compose exec ollama ollama pull nomic-embed-text
 # Frontend:          cd frontend && npm install && npm run dev
@@ -33,7 +34,11 @@ services:
       # ENV_MODE: production
       # Optional free-tier fallback (leave empty to run 100% offline)
       GROQ_API_KEY: ${GROQ_API_KEY:-}
-      GROQ_MODEL: ${GROQ_MODEL:-meta-llama/llama-4-scout-17b-16e-instruct}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
+      # Groq has no vision model on the free tier — image parsing uses Gemini
+      # (free key) or the local Ollama vision model.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-3.8-flash}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
     volumes:
       - api_data:/app/data          # SQLite DB + uploaded worksheets persist here

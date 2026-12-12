@@ -4,11 +4,14 @@ on:
   push:
     branches:
       - master
+      - main
+  workflow_dispatch:
 
 env:
   PROJECT_ID: kagaz-ai
   SERVICE: kagaz-ai-backend
   REGION: us-central1
+  AR_REPO: kagaz-repo
 
 jobs:
   deploy:
@@ -21,37 +24,122 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Google Auth
-        id: auth
+      # Fail fast with a readable message instead of a 4-second auth error.
+      - name: Check deploy settings
+        env:
+          GCP_CREDENTIALS: ${{ secrets.GCP_CREDENTIALS }}
+          WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          WIF_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          SECRET_KEY: ${{ secrets.KAGAZ_SECRET_KEY }}
+          ALLOWED_ORIGINS: ${{ secrets.KAGAZ_ALLOWED_ORIGINS }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          fail=0
+          if [ -z "$WIF_PROVIDER" ] && [ -z "$GCP_CREDENTIALS" ]; then
+            echo "::error::No Google auth. Add repo secret GCP_CREDENTIALS (the service account JSON key), or set repo variables GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_SERVICE_ACCOUNT."
+            fail=1
+          fi
+          if [ -n "$WIF_PROVIDER" ] && [ -z "$WIF_ACCOUNT" ]; then
+            echo "::error::Repo variable GCP_WORKLOAD_IDENTITY_PROVIDER is set but GCP_SERVICE_ACCOUNT is empty."
+            fail=1
+          fi
+          if [ -z "$SECRET_KEY" ] || [ ${#SECRET_KEY} -lt 32 ]; then
+            echo "::error::Secret KAGAZ_SECRET_KEY is missing or shorter than 32 characters. Make one with: openssl rand -hex 32"
+            fail=1
+          fi
+          if [ -z "$ALLOWED_ORIGINS" ] || [ "$ALLOWED_ORIGINS" = "*" ]; then
+            echo "::error::Secret KAGAZ_ALLOWED_ORIGINS must list your frontend URLs, comma separated. Example: https://your-app.vercel.app"
+            fail=1
+          fi
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::warning::Secret GEMINI_API_KEY is empty. Image parsing will fail in production."
+          fi
+          exit $fail
+
+      # Auth path 1: Workload Identity Federation (no key file, nothing to expire).
+      - name: Google Auth (Workload Identity Federation)
+        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+        uses: 'google-github-actions/auth@v2'
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ env.PROJECT_ID }}
+
+      # Auth path 2: service account JSON key in the GCP_CREDENTIALS secret.
+      - name: Google Auth (service account key)
+        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER == '' }}
         uses: 'google-github-actions/auth@v2'
         with:
           credentials_json: '${{ secrets.GCP_CREDENTIALS }}'
+          project_id: ${{ env.PROJECT_ID }}
+
+      # The action splits env_vars on commas, so a two-origin ALLOWED_ORIGINS
+      # would arrive as a broken "KEY=" line and gcloud would reject it.
+      # Escape the commas first.
+      - name: Escape env values
+        id: envprep
+        env:
+          ORIGINS: ${{ secrets.KAGAZ_ALLOWED_ORIGINS }}
+          DB_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          echo "origins=$(printf '%s' "$ORIGINS" | sed 's/,/\\,/g')" >> "$GITHUB_OUTPUT"
+          # No DATABASE_URL secret means SQLite in /tmp: fast, but wiped on
+          # every deploy. Set the secret for a Postgres URL to keep data.
+          if [ -z "$DB_URL" ]; then DB_URL="sqlite:////tmp/kagaz_ai.db"; fi
+          echo "db_url=$(printf '%s' "$DB_URL" | sed 's/,/\\,/g')" >> "$GITHUB_OUTPUT"
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.PROJECT_ID }}
 
       - name: Authorize Docker push
-        run: gcloud auth configure-docker us-central1-docker.pkg.dev
+        run: gcloud auth configure-docker ${{ env.REGION }}-docker.pkg.dev --quiet
 
       - name: Build and Push Container
+        env:
+          IMAGE: ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.AR_REPO }}/${{ env.SERVICE }}:${{ github.sha }}
         run: |-
-          docker build -t us-central1-docker.pkg.dev/${{ env.PROJECT_ID }}/kagaz-repo/${{ env.SERVICE }}:${{ github.sha }} ./backend
-          docker push us-central1-docker.pkg.dev/${{ env.PROJECT_ID }}/kagaz-repo/${{ env.SERVICE }}:${{ github.sha }}
+          docker build -t "$IMAGE" ./backend
+          docker push "$IMAGE"
 
+      # env_vars is the action's real input. The old "env" key was ignored, so
+      # Cloud Run ran with no SECRET_KEY and no GEMINI_API_KEY.
+      # --no-cpu-throttling: OCR runs as a background task after the response.
+      # Without always-on CPU, Cloud Run freezes it and worksheets stay
+      # "processing" forever.
+      # --max-instances=1: the SQLite file in /tmp is per instance, so one
+      # instance keeps all teachers on the same database.
       - name: Deploy to Cloud Run
         id: deploy
         uses: google-github-actions/deploy-cloudrun@v2
         with:
           service: ${{ env.SERVICE }}
           region: ${{ env.REGION }}
-          image: us-central1-docker.pkg.dev/${{ env.PROJECT_ID }}/kagaz-repo/${{ env.SERVICE }}:${{ github.sha }}
-          env: |-
+          project_id: ${{ env.PROJECT_ID }}
+          image: ${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.AR_REPO }}/${{ env.SERVICE }}:${{ github.sha }}
+          env_vars_update_strategy: overwrite
+          env_vars: |-
             ENV_MODE=production
-            DATABASE_URL=sqlite:////tmp/kagaz_ai.db
+            DATABASE_URL=${{ steps.envprep.outputs.db_url }}
             UPLOAD_DIR=/tmp/uploads
             SECRET_KEY=${{ secrets.KAGAZ_SECRET_KEY }}
-            ALLOWED_ORIGINS=${{ secrets.KAGAZ_ALLOWED_ORIGINS }}
-            # Optional Groq fallback (Cloud Run CPU cannot run the 7B vision
-            # model locally — set GROQ_API_KEY for AI to work at all)
+            ALLOWED_ORIGINS=${{ steps.envprep.outputs.origins }}
+            GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
+            GEMINI_VISION_MODEL=gemini-3.8-flash
+            GEMINI_TEXT_MODEL=gemini-3.8-flash
             GROQ_API_KEY=${{ secrets.GROQ_API_KEY }}
-            GROQ_MODEL=meta-llama/llama-4-scout-17b-16e-instruct
+            GROQ_MODEL=openai/gpt-oss-20b
+            AI_VISION_TIMEOUT_SECONDS=600
+            LOCAL_OCR_ENABLED=true
+          flags: >-
+            --allow-unauthenticated
+            --max-instances=1
+            --cpu=1
+            --memory=1Gi
+            --timeout=300
+            --no-cpu-throttling
+            --cpu-boost
+
+      - name: Show service URL
+        run: echo "Deployed to ${{ steps.deploy.outputs.url }}"

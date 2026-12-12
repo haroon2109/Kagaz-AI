@@ -47,11 +47,19 @@ services:
       # Vercel frontend origin(s) — comma-separated, no trailing slash
       - key: ALLOWED_ORIGINS
         sync: false                  # set in dashboard: https://your-app.vercel.app
-      # AI: Render cannot run Ollama — set the Groq free-tier key in the dashboard
+      # AI: Render cannot run Ollama, so image parsing needs a cloud vision
+      # model. Set the free Gemini key in the dashboard.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_VISION_MODEL
+        value: gemini-3.8-flash
+      - key: GEMINI_TEXT_MODEL
+        value: gemini-3.8-flash
+      # Optional Groq fallback (text only — Groq has no vision model)
       - key: GROQ_API_KEY
         sync: false
       - key: GROQ_MODEL
-        value: meta-llama/llama-4-scout-17b-16e-instruct
+        value: openai/gpt-oss-20b
       # R2 mirror (optional but recommended on free tier — scans survive restarts).
       # Dashboard → R2 → Create bucket → Manage API tokens (Object Read & Write).
       - key: R2_ACCOUNT_ID

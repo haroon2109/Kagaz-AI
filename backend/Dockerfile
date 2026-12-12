@@ -6,9 +6,12 @@ ENV APP_HOME /app
 WORKDIR $APP_HOME
 
 # Install system dependencies required for image processing
+# (libgl1/libglib2.0-0 for OpenCV, plus the X libs OpenCV links against)
 RUN apt-get update && apt-get install -y \
     libgl1 \
     libglib2.0-0 \
+    libsm6 \
+    libxext6 \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy local code to the container image.

@@ -48,8 +48,9 @@ class Settings:
     # Primary: Ollama — fully local, open weights, offline-capable, zero cost.
     OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
     # Vision model for worksheet OCR (multimodal). Pull with:
-    #   ollama pull qwen2.5vl:7b     (recommended balance of speed/accuracy)
-    OLLAMA_VISION_MODEL: str = os.getenv("OLLAMA_VISION_MODEL", "qwen2.5vl:7b")
+    #   ollama pull qwen2.5vl:3b     (free, runs on CPU)
+    #   ollama pull qwen2.5vl:7b     (more accurate, needs a GPU to be fast)
+    OLLAMA_VISION_MODEL: str = os.getenv("OLLAMA_VISION_MODEL", "qwen2.5vl:3b")
     # Smaller/faster text model for grading analysis. Pull with:
     #   ollama pull qwen2.5:3b
     OLLAMA_TEXT_MODEL: str = os.getenv("OLLAMA_TEXT_MODEL", "qwen2.5:3b")
@@ -60,7 +61,10 @@ class Settings:
     # Fallback: Groq free tier (optional, get a free key at groq.com/keys)
     GROQ_API_BASE: str = os.getenv("GROQ_API_BASE", "https://api.groq.com/openai/v1")
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "")
-    GROQ_MODEL: str = os.getenv("GROQ_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct")
+    # Groq has no vision model on its free tier anymore, so Groq is used for
+    # TEXT only. Leave GROQ_VISION_MODEL empty to skip Groq for images.
+    GROQ_MODEL: str = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+    GROQ_VISION_MODEL: str = os.getenv("GROQ_VISION_MODEL", "")
 
     # Frontier models (optional, highest priority when configured). Any
     # OpenAI-compatible endpoint works: OpenAI, OpenRouter, Google Gemini's
@@ -80,12 +84,19 @@ class Settings:
     GEMINI_API_BASE: str = os.getenv(
         "GEMINI_API_BASE", "https://generativelanguage.googleapis.com/v1beta"
     )
-    GEMINI_VISION_MODEL: str = os.getenv("GEMINI_VISION_MODEL", "gemini-2.0-flash")
-    GEMINI_TEXT_MODEL: str = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.0-flash")
+    # gemini-2.0-flash was retired by Google; 3.8-flash is the current free-tier
+    # flash model and reads handwriting well.
+    GEMINI_VISION_MODEL: str = os.getenv("GEMINI_VISION_MODEL", "gemini-3.8-flash")
+    GEMINI_TEXT_MODEL: str = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.8-flash")
 
     # Request budgets (local models on CPU can be slow — be generous)
     AI_TIMEOUT_SECONDS: int = int(os.getenv("AI_TIMEOUT_SECONDS", "180"))
     AI_VISION_TIMEOUT_SECONDS: int = int(os.getenv("AI_VISION_TIMEOUT_SECONDS", "600"))
+
+    # Backup reader: classic CPU text OCR (PaddleOCR PP-OCR models via
+    # paddleocr, or rapidocr when paddlepaddle has no build for this Python).
+    # Used only when no vision model can read the page.
+    LOCAL_OCR_ENABLED: bool = os.getenv("LOCAL_OCR_ENABLED", "true").lower() == "true"
 
     # Max long-edge size (px) for images sent to the vision model.
     # Downscaling massively cuts CPU inference time with no practical

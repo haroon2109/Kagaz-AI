@@ -164,7 +164,7 @@ class AIProvider:
         """
         Native generativelanguage.googleapis.com call — NOT the OpenAI shim.
         Uses structured output (responseSchema) for JSON-constrained tasks and
-        inline_data for vision. Free-tier friendly (gemini-2.0-flash default).
+        inline_data for vision. Free-tier friendly (gemini-3.8-flash default).
         """
         import base64 as _b64
 
@@ -247,11 +247,11 @@ class AIProvider:
     def groq_ready(self) -> bool:
         return bool(settings.GROQ_API_KEY)
 
-    def _groq_client_config(self) -> Dict[str, Any]:
+    def _groq_client_config(self, vision: bool = False) -> Dict[str, Any]:
         return {
             "base_url": settings.GROQ_API_BASE.rstrip("/"),
             "api_key": settings.GROQ_API_KEY,
-            "model": settings.GROQ_MODEL,
+            "model": settings.GROQ_VISION_MODEL if vision else settings.GROQ_MODEL,
         }
 
     # ── Availability probes ─────────────────────────────────────────────────
@@ -392,7 +392,7 @@ class AIProvider:
         timeout: float,
     ) -> str:
         return self._chat_openai_compatible(
-            self._groq_client_config(),
+            self._groq_client_config(vision=bool(image_path)),
             system_prompt, user_prompt, image_path, temperature, timeout,
             json_mode=bool(schema_hint),
         )
@@ -443,12 +443,19 @@ class AIProvider:
                 logger.warning(f"[AI] Ollama call failed, falling back: {e}")
                 self.reset_probe()
 
-        # 4. Groq free tier
-        if self.groq_ready:
+        # 4. Groq free tier — text only. Groq's free tier has no vision model,
+        #    so sending an image there fails with 404 (and hides the real error).
+        if self.groq_ready and (not image_path or settings.GROQ_VISION_MODEL):
             out = self._chat_groq(system_prompt, user_prompt, image_path, schema_hint, temperature, timeout)
-            self.last_engine = f"groq:{settings.GROQ_MODEL}"
+            self.last_engine = f"groq:{settings.GROQ_VISION_MODEL if image_path else settings.GROQ_MODEL}"
             return out
 
+        if image_path:
+            raise RuntimeError(
+                "No vision engine available for image parsing. Start Ollama and pull a vision "
+                f"model (ollama pull {self.ollama_vision_model}), or set a free GEMINI_API_KEY "
+                "(https://aistudio.google.com/apikey)."
+            )
         raise RuntimeError(
             "No AI engine available. Set GEMINI_API_KEY or OPENAI_API_KEY, start Ollama (ollama serve), or set GROQ_API_KEY."
         )

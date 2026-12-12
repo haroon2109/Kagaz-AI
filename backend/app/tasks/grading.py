@@ -86,7 +86,8 @@ async def run_ocr_and_stage(worksheet_id: str):
     Phase 1 — OCR extraction.
     
     Called as a FastAPI BackgroundTask immediately after worksheet creation.
-    Extracts student answers via PaddleOCR, creates WorksheetItem DB rows,
+    Extracts student answers via the vision model (ocr_service), creates
+    WorksheetItem DB rows,
     and advances the worksheet to 'ocr_complete' for teacher review.
     """
     async with grading_semaphore:
@@ -100,7 +101,8 @@ async def run_ocr_and_stage(worksheet_id: str):
             # Resolve the physical image path
             image_path = _resolve_image_path(worksheet.image_url or "")
 
-            # Run OCR (PaddleOCR or mock fallback) in a threadpool to prevent event loop blocking
+            # Run OCR (local Ollama vision model, cloud fallback) in a threadpool
+            # to prevent event loop blocking
             logger.info(f"[Grading] Invoking ocr_service.process_worksheet for {image_path}")
             ocr_result = await asyncio.to_thread(ocr_service.process_worksheet, image_path)
             logger.info(f"[Grading] Received OCR result from service: {ocr_result}")
